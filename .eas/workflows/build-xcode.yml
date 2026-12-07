@@ -1,0 +1,100 @@
+# ──────────────────────────────────────────────────────────────────────
+# Build the SwiftUI app straight from its Xcode project (builder: xcode)
+#
+# Standalone demo. It runs only on manual dispatch, no other workflow or
+# script depends on it, and it is not part of the README. The rest of the
+# project keeps building with the eas.json profiles.
+#
+# The build job with `builder: xcode` reads no eas.json build profile: it
+# takes its settings from `params`. It runs `pod install` because ios/ has
+# a Podfile, picks the shared SimpleTodo scheme, and builds the workspace
+# the pods produce. The simulator job needs no signing. The store job signs
+# with the distribution certificate and provisioning profile stored for the
+# bundle identifier on the project's Credentials page, and bumps the build
+# number Expo Services stores for the app (auto_increment defaults to true
+# for store builds).
+#
+# `distribution` must be a literal: the workflow schema has one branch per
+# value, so an input expression does not validate.
+#
+# Run it:
+#   eas workflow:run build-xcode.yml                   # simulator only
+#   eas workflow:run build-xcode.yml -F store=true     # simulator + App Store
+#
+# Docs: https://docs.expo.dev/eas/workflows/pre-packaged-jobs/#build-an-xcode-project
+# ──────────────────────────────────────────────────────────────────────
+name: Build with Xcode (no build profile)
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: Also build a signed App Store binary
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ workflow.filename }}-${{ github.ref }}
+  cancel_in_progress: true
+
+jobs:
+  build_simulator:
+    name: Simulator build (builder xcode)
+    type: build
+    params:
+      platform: ios
+      builder: xcode
+      distribution: simulator
+      project_directory: ios
+      message: builder xcode, simulator
+
+  build_store:
+    name: App Store build (builder xcode)
+    type: build
+    if: ${{ inputs.store }}
+    params:
+      platform: ios
+      builder: xcode
+      distribution: store
+      app_identifier: com.sunrisesolutions.simpletodo.native
+      project_directory: ios
+      message: builder xcode, store
+
+  simulator_summary:
+    name: Simulator outputs
+    type: doc
+    needs: [build_simulator]
+    params:
+      md: |
+        # ✅ Simulator build `${{ needs.build_simulator.outputs.build_id }}` finished
+
+        | Output | Value |
+        | --- | --- |
+        | distribution | `${{ needs.build_simulator.outputs.distribution }}` |
+        | simulator | `${{ needs.build_simulator.outputs.simulator }}` |
+        | app_identifier | `${{ needs.build_simulator.outputs.app_identifier }}` |
+        | app_version | `${{ needs.build_simulator.outputs.app_version }}` |
+        | app_build_version | `${{ needs.build_simulator.outputs.app_build_version }}` |
+        | git_commit_hash | `${{ needs.build_simulator.outputs.git_commit_hash }}` |
+
+        Run it on an Expo Simulator:
+        `eas workflow:run simulator-smoke.yml -F build_id=${{ needs.build_simulator.outputs.build_id }}`
+
+  store_summary:
+    name: App Store outputs
+    type: doc
+    needs: [build_store]
+    params:
+      md: |
+        # ✅ App Store build `${{ needs.build_store.outputs.build_id }}` finished
+
+        | Output | Value |
+        | --- | --- |
+        | distribution | `${{ needs.build_store.outputs.distribution }}` |
+        | app_identifier | `${{ needs.build_store.outputs.app_identifier }}` |
+        | app_version | `${{ needs.build_store.outputs.app_version }}` |
+        | app_build_version | `${{ needs.build_store.outputs.app_build_version }}` |
+        | git_commit_hash | `${{ needs.build_store.outputs.git_commit_hash }}` |
+
+        Submit it with the `testflight` submit profile:
+        `eas submit -p ios --profile testflight --id ${{ needs.build_store.outputs.build_id }}`
